@@ -118,8 +118,9 @@ enum Texts {
         ("key", "In NI's licence window choose Activate if you have a licence, or Evaluate and then No for the 7-day evaluation."),
         ("cpu", "For 8051 and PIC circuits, set TMAX to 0.01 in Simulate > Analyses and simulation > Interactive Simulation."),
     ]
-    static let compilersFailed = "The C compilers were not installed. Assembly works. To try again, hold the Option key while you open this app."
+    static let compilersFailed = "The C compilers were not installed. Assembly works. To try again, open this app again and click Add C Compilers."
     static let open = "Open Multisim"
+    static let show = "Show Multisim"
 
     // Starting
     static let starting = "Starting Multisim…"
@@ -129,22 +130,25 @@ enum Texts {
     static let closedTitle = "Multisim closed right after starting"
     static let crashedTitle = "Multisim closed because of an error"
     static let crashedText = "What you did not save is lost. If it happens again, click Create Report and report it on GitHub."
-    static let closedText = "Try to open it again. If that does not help, hold the Option key while you open this app to uninstall it, then install it again."
+    static let closedText = "Try to open it again. If that does not help, click Uninstall and install it again."
 
     // Outside the Applications folder
     static let moveTitle = "Move Multisim 14.2 to Applications first"
     static let moveText = "Drag the app to the Applications folder, then open it from there."
     static let showApplications = "Show Applications"
 
-    // Managing
-    static let installed = "Multisim 14.2 is installed"
-    static let manageText = "You see this window because the Option key was held down.\n\nIf something goes wrong in Multisim, click Create Report. It makes one text file about Multisim that you can add to an issue on GitHub. Your name and your files are not in it.\n\nUninstall removes Multisim, everything it installed and this app. Your circuits in the Documents folder stay."
-    static let unfinished = "Multisim 14.2 is not completely installed"
-    static let unfinishedText = "You see this window because the Option key was held down.\n\nTo finish the installation, quit and open the app again without the Option key. What has been downloaded so far is still there.\n\nUninstall removes everything that was downloaded and installed, and this app. Your circuits in the Documents folder stay."
+    // The start window
+    static let homeSubtitle = "With the 8051 and PIC microcontrollers"
+    static let isOpen = "Multisim is open"
+    static let reportHint = "For problems with Multisim. Leaves out your name and your files."
+    static let tip = "8051 or PIC circuit? Set TMAX to 0.01 in Simulate > Analyses and simulation > Interactive Simulation, or it runs very slowly."
+    static let unofficial = "Unofficial app, not made or supported by NI"
     static let addCompilers = "Add C Compilers"
+    static let addCompilersText = "To program the 8051 and PIC in C. Assembly works without them."
     static let stillOpen = "Close Multisim first"
     static let stillOpenText = "Save your circuits, close Multisim and try again."
     static let uninstall = "Uninstall…"
+    static let uninstallHint = "Removes Multisim and this app. Your circuits in Documents stay."
     static let uninstallTitle = "Uninstall Multisim 14.2?"
     static let uninstallText = "Your circuits in the Documents folder stay. Anything you saved on drive C is deleted. This cannot be undone."
     static let uninstallButton = "Uninstall"

@@ -2,8 +2,8 @@
 // Copyright (C) 2026  the Multisim 14.2 for Mac contributors
 // GNU General Public License, version 3 or later. See the LICENSE file.
 //
-// One app for everything: it installs Multisim the first time it is opened, and
-// starts Multisim every time after that.
+// One app for everything: it installs Multisim the first time it is opened. After
+// that its window opens Multisim, makes problem reports and uninstalls.
 
 import AppKit
 import SwiftUI
@@ -22,12 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let multisim = Multisim()
     private var setup: Setup?
     private var window: NSWindow?
-    private var startingWindow: NSWindow?
     private var filesToOpen: [URL] = []
     private var didLaunch = false
     private var multisimAppeared = false
-    /// Checked as early as possible too, for people who let go of the key quickly.
-    private var optionWasDown = NSEvent.modifierFlags.contains(.option)
 
     // MARK: Starting
 
@@ -39,12 +36,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         didLaunch = true
         if !isInApplications {
             askToMove()
-        } else if Multisim.hasFiles, optionWasDown || NSEvent.modifierFlags.contains(.option) {
-            showSetup(page: .manage)
-        } else if !Multisim.isInstalled {
-            showSetup(page: .welcome)
-        } else {
+        } else if Multisim.isInstalled, !filesToOpen.isEmpty {
             startMultisim()
+        } else {
+            showWindow()
         }
     }
 
@@ -57,19 +52,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else {
             filesToOpen += files
             // Files that come with the launch arrive before it has finished.
-            if didLaunch, setup == nil, Multisim.isInstalled { startMultisim() }
+            if didLaunch, setup.map({ [.home, .ready].contains($0.page) }) ?? true, Multisim.isInstalled { startMultisim() }
         }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if multisim.isRunning, setup == nil, NSEvent.modifierFlags.contains(.option) {
-            showSetup(page: .manage)
-        } else if multisim.isRunning, setup == nil {
-            multisim.bringToFront()
-        } else {
-            NSApp.activate()
-            window?.makeKeyAndOrderFront(nil)
-        }
+        if didLaunch, isInApplications { showWindow() }
         return false
     }
 
@@ -95,11 +83,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: Multisim
 
+    private var isStarting: Bool { setup?.multisim == .starting }
+
     private func startMultisim() {
-        closeSetup()
-        if multisim.isRunning { return multisim.bringToFront() }
-        if startingWindow != nil { return }
-        startingWindow = makeWindow(StartingView(), closable: false)
+        if isStarting { return }
+        if multisim.isRunning {
+            closeWindow()
+            return multisim.bringToFront()
+        }
+        showWindow()
+        setup?.page = .home
+        setup?.multisim = .starting
         multisimAppeared = false
         multisim.prepare { [weak self] in self?.openMultisim() }
     }
@@ -108,12 +102,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         do {
             try multisim.start(opening: filesToOpen) { [weak self] crashed in self?.multisimEnded(crashed: crashed) }
         } catch {
-            closeStartingWindow()
-            showSetup(page: .welcome)
+            // Its files are gone, so the window offers to install them.
+            closeWindow()
+            showWindow()
             return
         }
         filesToOpen = []
-        waitForWindow(since: Date())
+        waitForMultisim(since: Date())
     }
 
     /// To the Multisim that is already running, as soon as it takes them.
@@ -127,29 +122,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         filesToOpen = []
     }
 
-    private func closeStartingWindow() {
-        startingWindow?.close()
-        startingWindow = nil
-    }
-
-    /// Keeps the "starting" window up until Multisim shows its own. Then Wine has
+    /// Keeps this app's window up until Multisim shows its own. Then Wine has
     /// Multisim's icon in the Dock, so this app gives up its own.
-    private func waitForWindow(since start: Date) {
+    private func waitForMultisim(since start: Date) {
         guard multisim.isRunning else { return }
         guard multisim.hasWindow || Date().timeIntervalSince(start) > 180 else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                self?.waitForWindow(since: start)
+                self?.waitForMultisim(since: start)
             }
             return
         }
-        closeStartingWindow()
         multisimAppeared = true
+        closeWindow()
         NSApp.setActivationPolicy(.accessory)
-        if setup == nil { multisim.bringToFront() }
+        multisim.bringToFront()
     }
 
     private func multisimEnded(crashed: Bool) {
-        closeStartingWindow()
+        setup?.multisim = .closed
         if crashed || !multisimAppeared {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate()
@@ -162,25 +152,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if alert.runModal() == .alertSecondButtonReturn { Report.create() }
         }
         // Opening a circuit while the message was there started Multisim again.
-        if multisim.isRunning || startingWindow != nil { return }
-        // The window from the Option key may be open.
-        if setup == nil { NSApp.terminate(nil) } else { NSApp.setActivationPolicy(.regular) }
+        if multisim.isRunning || isStarting { return }
+        // This app's window may have been opened while Multisim was running.
+        if setup == nil { NSApp.terminate(nil) } else { returnToDock() }
     }
 
-    // MARK: Setup
-
-    private func showSetup(page: Page) {
-        let setup = Setup(page: page)
-        self.setup = setup
-        window = makeWindow(SetupView(
-            setup: setup,
-            openMultisim: { [weak self] in self?.startMultisim() },
-            requestStop: { [weak self] in self?.confirmStop() },
-            requestCompilers: { [weak self] in self?.addCompilers() },
-            requestUninstall: { [weak self] in self?.confirmUninstall() }), closable: true)
+    /// macOS can refuse this for a moment, so ask again.
+    private func returnToDock(attempts: Int = 20) {
+        guard setup != nil, !multisimAppeared || !multisim.isRunning else { return }
+        if NSApp.setActivationPolicy(.regular) || attempts == 0 { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.returnToDock(attempts: attempts - 1) }
     }
 
-    private func closeSetup() {
+    // MARK: The window
+
+    /// The start window, or the setup if there is no working Multisim yet.
+    private func showWindow() {
+        if window == nil {
+            let setup = Setup(page: Multisim.isInstalled ? .home : .welcome)
+            if multisim.isRunning { setup.multisim = .open }
+            self.setup = setup
+            window = makeWindow(SetupView(
+                setup: setup,
+                openMultisim: { [weak self] in self?.startMultisim() },
+                requestStop: { [weak self] in self?.confirmStop() },
+                requestCompilers: { [weak self] in self?.addCompilers() },
+                requestUninstall: { [weak self] in self?.confirmUninstall() }))
+        }
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func closeWindow() {
         guard let closed = window else { return }
         closed.close()
         window = nil
@@ -229,38 +232,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if alert.runModal() == .alertSecondButtonReturn { setup?.uninstall() }
     }
 
-    // MARK: Windows, menu, quitting
+    // MARK: Window, menu, quitting
 
-    private func makeWindow<Content: View>(_ content: Content, closable: Bool) -> NSWindow {
+    private func makeWindow(_ content: SetupView) -> NSWindow {
         let controller = NSHostingController(rootView: content)
+        controller.sizingOptions = []
         let window = NSWindow(contentViewController: controller)
         window.title = Texts.name
-        window.styleMask = closable ? [.titled, .closable, .miniaturizable] : [.titled]
-        // On macOS 15 it only gets its size later, and would not be in the middle.
-        window.setContentSize(controller.view.fittingSize)
+        // The picture at the top goes up to the edge, behind the three buttons.
+        window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.setContentSize(SetupView.size)
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
         return window
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard sender === window else { return true }
         quit()
         return false
     }
 
     /// While Multisim is open, this app stays in the background for it.
     @objc private func quit() {
-        if multisim.isRunning, setup != nil { return closeSetup() }
+        if multisim.isRunning, !isStarting, setup != nil { return closeWindow() }
         NSApp.terminate(nil)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // Quitting while Multisim is still starting stops it too.
-        if startingWindow != nil { multisim.stop() }
+        if isStarting { multisim.stop() }
         guard let setup, setup.isWorking else { return .terminateNow }
         guard confirmStop() else { return .terminateCancel }
         // Let setup.sh stop its downloads and Wine first.

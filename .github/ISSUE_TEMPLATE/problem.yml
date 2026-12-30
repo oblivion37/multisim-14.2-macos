@@ -34,4 +34,4 @@ body:
     id: report
     attributes:
       label: Report
-      description: Click Create Report in the error window. If you don't see that button, hold the Option key (⌥) and open Multisim 14.2 again. Then drag the file in here. If the app doesn't open at all, write your macOS version and Mac model instead.
+      description: Open Multisim 14.2, click Create Report and drag the file in here. If the app doesn't open at all, write your macOS version and Mac model instead.

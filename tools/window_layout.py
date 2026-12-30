@@ -13,9 +13,9 @@ import plistlib
 import struct
 import sys
 
-WINDOW = (200, 140, 640, 400)  # left, top, width, height
-ICONS = {"Multisim 14.2.app": (170, 185), "Applications": (470, 185)}
-HIDDEN = {".background": (900, 185), ".DS_Store": (900, 185), ".VolumeIcon.icns": (900, 185), ".fseventsd": (900, 185)}
+WINDOW = (200, 140, 640, 340)  # left, top, width, height
+ICONS = {"Multisim 14.2.app": (170, 160), "Applications": (470, 160)}
+HIDDEN = {".background": (900, 160), ".DS_Store": (900, 160), ".VolumeIcon.icns": (900, 160), ".fseventsd": (900, 160)}
 
 
 def alias(path):

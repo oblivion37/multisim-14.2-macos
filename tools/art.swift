@@ -63,25 +63,17 @@ func drawIcon() {
     signal.stroke()
 }
 
-let points = NSSize(width: 640, height: 400)
+let points = NSSize(width: 640, height: 340)
 
 func drawBackground() {
     NSGradient(starting: color(0xF6F9FB), ending: color(0xDDE8EF))!.draw(in: NSRect(origin: .zero, size: points), angle: -90)
-    func text(_ string: String, y: CGFloat, size: CGFloat, weight: NSFont.Weight, _ ink: NSColor) {
-        let line = NSAttributedString(string: string, attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: ink])
-        line.draw(at: NSPoint(x: (points.width - line.size().width) / 2, y: y))
-    }
-    text("Drag Multisim 14.2 to Applications", y: 328, size: 20, weight: .semibold, color(0x1D3A4F))
-    text("Then open it from there", y: 302, size: 14, weight: .regular, color(0x4A6578))
-    // Shown here because the app cannot explain it before macOS lets it open.
-    text("If macOS blocks it: System Settings > Privacy & Security > Open Anyway", y: 62, size: 12, weight: .regular, color(0x4A6578))
     // Arrow between the two icons
     let arrow = NSBezierPath()
-    arrow.move(to: NSPoint(x: 268, y: 205))
-    arrow.line(to: NSPoint(x: 366, y: 205))
-    arrow.move(to: NSPoint(x: 344, y: 227))
-    arrow.line(to: NSPoint(x: 368, y: 205))
-    arrow.line(to: NSPoint(x: 344, y: 183))
+    arrow.move(to: NSPoint(x: 268, y: 170))
+    arrow.line(to: NSPoint(x: 366, y: 170))
+    arrow.move(to: NSPoint(x: 344, y: 192))
+    arrow.line(to: NSPoint(x: 368, y: 170))
+    arrow.line(to: NSPoint(x: 344, y: 148))
     arrow.lineWidth = 7
     arrow.lineCapStyle = .round
     arrow.lineJoinStyle = .round
@@ -103,7 +95,7 @@ case "icon":
         }
     }
 case "background":
-    try png(width: 1280, height: 800, points: points, drawBackground).write(to: output)
+    try png(width: 1280, height: 680, points: points, drawBackground).write(to: output)
 default:
     fatalError("unknown picture")
 }

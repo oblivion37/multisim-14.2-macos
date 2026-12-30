@@ -11,13 +11,18 @@ enum Stage: String, CaseIterable {
 }
 
 enum Page: Equatable {
-    case welcome, working, failed(String), ready, manage, uninstalling, removed
+    case welcome, working, failed(String), ready, home, uninstalling, removed
+}
+
+enum MultisimState {
+    case closed, starting, open
 }
 
 /// Runs setup.sh and turns what it reports into something the window can show.
 @MainActor
 final class Setup: ObservableObject {
     @Published var page: Page
+    @Published var multisim = MultisimState.closed
     @Published var stage: Stage = .check
     @Published var fraction: Double?
     @Published var detail = ""
@@ -117,7 +122,7 @@ final class Setup: ObservableObject {
             if outcome == .removed { appIsInTrash = (try? FileManager.default.trashItem(at: Bundle.main.bundleURL, resultingItemURL: nil)) != nil }
             page = outcome
         } else if isStopping {
-            page = Multisim.isInstalled ? .manage : .welcome
+            page = Multisim.isInstalled ? .home : .welcome
         } else {
             // It ended without a word, which it never should.
             page = .failed(page == .uninstalling ? "remove" : stage.rawValue)

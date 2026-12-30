@@ -11,35 +11,129 @@ struct SetupView: View {
     let requestCompilers: () -> Void
     let requestUninstall: () -> Void
 
+    static let size = CGSize(width: 620, height: 580)
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-            Divider()
-            content
-                .padding(28)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            Divider()
-            buttons
-                .padding(.horizontal, 28)
-                .padding(.vertical, 16)
+            if setup.page == .home {
+                home
+            } else {
+                header
+                content
+                    .tint(.brand)
+                    .padding(28)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                Divider()
+                buttons
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 16)
+            }
         }
-        .frame(width: 600, height: 540)
+        .frame(width: Self.size.width, height: Self.size.height)
+        .ignoresSafeArea()
     }
 
     private var header: some View {
         HStack(spacing: 16) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 64, height: 64)
-                .accessibilityHidden(true)
+            icon(64)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Texts.name).font(.title.bold())
-                Text(Texts.subtitle).foregroundStyle(.secondary)
+                Text(Texts.subtitle).opacity(0.85)
             }
         }
+        .foregroundStyle(.white)
         .padding(.horizontal, 28)
-        .padding(.vertical, 18)
+        .padding(.top, 38)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Backdrop(isNarrow: true))
     }
+
+    private func icon(_ size: CGFloat) -> some View {
+        Image(nsImage: NSApp.applicationIconImage)
+            .resizable()
+            .frame(width: size, height: size)
+            .shadow(color: .black.opacity(0.3), radius: size / 10, y: size / 20)
+            .accessibilityHidden(true)
+    }
+
+    // MARK: The start window
+
+    private var home: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                icon(100)
+                Text(Texts.name).font(.system(size: 32, weight: .bold)).padding(.top, 8)
+                Text(subtitle).font(.title3).opacity(0.85).padding(.top, 2)
+                Group {
+                    if setup.multisim == .starting { starting } else { openButton }
+                }
+                .frame(height: 64)
+                .padding(.top, 14)
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 300)
+            .background(Backdrop())
+            VStack(spacing: 14) {
+                actions
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: "lightbulb").foregroundStyle(.tint).accessibilityHidden(true)
+                    Text(Texts.tip).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                Spacer(minLength: 0)
+                Text(Texts.unofficial).font(.caption).foregroundStyle(.secondary)
+            }
+            .tint(.brand)
+            .padding(.horizontal, 28)
+            .padding(.top, 20)
+            .padding(.bottom, 14)
+        }
+    }
+
+    private var subtitle: String {
+        switch setup.multisim {
+        case .closed: Texts.homeSubtitle
+        case .starting: Texts.starting
+        case .open: Texts.isOpen
+        }
+    }
+
+    private var openButton: some View {
+        Button(setup.multisim == .open ? Texts.show : Texts.open, action: openMultisim)
+            .buttonStyle(MainButton(isLarge: true))
+            .keyboardShortcut(.defaultAction)
+    }
+
+    private var starting: some View {
+        VStack(spacing: 10) {
+            ProgressView().progressViewStyle(.linear).frame(width: 260).tint(.wave)
+            Text(Texts.startingHint).font(.callout).opacity(0.85)
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var actions: some View {
+        VStack(spacing: 0) {
+            ActionRow(symbol: "doc.text", title: Texts.createReport, text: Texts.reportHint) { Report.create() }
+            Divider().padding(.leading, 54)
+            if !Multisim.hasCompilers {
+                ActionRow(symbol: "chevron.left.forwardslash.chevron.right", title: Texts.addCompilers, text: Texts.addCompilersText, action: requestCompilers)
+                    .disabled(setup.multisim == .starting)
+                Divider().padding(.leading, 54)
+            }
+            ActionRow(symbol: "trash", title: Texts.uninstall, text: Texts.uninstallHint, color: .red, action: requestUninstall)
+                .disabled(setup.multisim == .starting)
+        }
+        .background(.quaternary.opacity(0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: Setup
 
     @ViewBuilder private var content: some View {
         switch setup.page {
@@ -47,8 +141,7 @@ struct SetupView: View {
         case .working: working
         case .failed(let code): message("exclamationmark.triangle.fill", .orange, Texts.problem, Texts.explanation(code))
         case .ready: ready
-        case .manage where Multisim.isInstalled: message("checkmark.circle.fill", .green, Texts.installed, Texts.manageText)
-        case .manage: message("exclamationmark.triangle.fill", .orange, Texts.unfinished, Texts.unfinishedText)
+        case .home: EmptyView() // see above
         case .uninstalling:
             VStack(alignment: .leading, spacing: 16) {
                 Text(Texts.uninstalling).font(.title2.bold())
@@ -158,10 +251,11 @@ struct SetupView: View {
                 if FileManager.default.fileExists(atPath: Multisim.log.path) {
                     Button(Texts.createReport) { Report.create() }
                 }
+                if Multisim.hasFiles { Button(Texts.uninstall, action: requestUninstall) }
                 Spacer()
                 Button(Texts.quit) { NSApp.terminate(nil) }
                 Button(Texts.install) { setup.install() }
-                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(MainButton()).keyboardShortcut(.defaultAction)
                     .disabled(!setup.accepted && (!setup.isRepair || setup.needsRosetta))
             case .working:
                 Spacer()
@@ -171,32 +265,20 @@ struct SetupView: View {
                 Spacer()
                 Button(Texts.quit) { NSApp.terminate(nil) }
                 if code == "compilers" {
-                    Button(Texts.tryAgain) { setup.installCompilers() }.keyboardShortcut(.defaultAction)
+                    Button(Texts.tryAgain) { setup.installCompilers() }.buttonStyle(MainButton()).keyboardShortcut(.defaultAction)
                 } else if code == "remove" {
-                    Button(Texts.tryAgain) { setup.uninstall() }.keyboardShortcut(.defaultAction)
+                    Button(Texts.tryAgain) { setup.uninstall() }.buttonStyle(MainButton()).keyboardShortcut(.defaultAction)
                 } else if code != "chip" && code != "macos" {
-                    Button(Texts.tryAgain) { setup.install() }.keyboardShortcut(.defaultAction)
+                    Button(Texts.tryAgain) { setup.install() }.buttonStyle(MainButton()).keyboardShortcut(.defaultAction)
                 }
             case .ready:
                 Spacer()
-                Button(Texts.open, action: openMultisim).keyboardShortcut(.defaultAction)
-            case .manage:
-                Button(Texts.uninstall, role: .destructive, action: requestUninstall)
-                if Multisim.isInstalled, !Multisim.hasCompilers {
-                    Button(Texts.addCompilers, action: requestCompilers)
-                }
-                Button(Texts.createReport) { Report.create() }
-                Spacer()
-                if Multisim.isInstalled {
-                    Button(Texts.open, action: openMultisim).keyboardShortcut(.defaultAction)
-                } else {
-                    Button(Texts.quit) { NSApp.terminate(nil) }.keyboardShortcut(.defaultAction)
-                }
-            case .uninstalling:
+                Button(Texts.open, action: openMultisim).buttonStyle(MainButton()).keyboardShortcut(.defaultAction)
+            case .home, .uninstalling:
                 EmptyView()
             case .removed:
                 Spacer()
-                Button(Texts.quit) { NSApp.terminate(nil) }.keyboardShortcut(.defaultAction)
+                Button(Texts.quit) { NSApp.terminate(nil) }.buttonStyle(MainButton()).keyboardShortcut(.defaultAction)
             }
         }
         .controlSize(.large)
@@ -204,20 +286,110 @@ struct SetupView: View {
     }
 }
 
-struct StartingView: View {
+// MARK: The looks, in the colours of the icon
+
+extension Color {
+    static let brand = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0x4F / 255, green: 0xB8 / 255, blue: 0xB5 / 255, alpha: 1)
+            : NSColor(srgbRed: 0x1C / 255, green: 0x78 / 255, blue: 0x7C / 255, alpha: 1)
+    })
+    static let wave = Color(red: 1, green: 0xC9 / 255, blue: 0x4D / 255)
+}
+
+/// The one button that people are meant to click.
+struct MainButton: ButtonStyle {
+    var isLarge = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(isLarge ? .title3.weight(.semibold) : .body.weight(.semibold))
+            .foregroundStyle(Color(red: 0x11 / 255, green: 0x22 / 255, blue: 0x30 / 255))
+            .padding(.horizontal, isLarge ? 34 : 16)
+            .padding(.vertical, isLarge ? 12 : 6)
+            .background(Color.wave, in: Capsule())
+            .brightness(configuration.isPressed ? -0.12 : 0)
+            .opacity(isEnabled ? 1 : 0.4)
+            .contentShape(Capsule())
+    }
+}
+
+/// One line of the list in the start window.
+struct ActionRow: View {
+    let symbol: String
+    let title: String
+    let text: String
+    var color = Color.brand
+    let action: () -> Void
+    /// Written out, because Apple's Command Line Tools cannot build @State.
+    private let isHovered = State(initialValue: false)
+    @Environment(\.isEnabled) private var isEnabled
+
     var body: some View {
-        HStack(spacing: 18) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 56, height: 56)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(Texts.starting).font(.headline)
-                Text(Texts.startingHint).foregroundStyle(.secondary)
-                ProgressView().progressViewStyle(.linear)
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol)
+                    .foregroundStyle(color)
+                    .frame(width: 26)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).fontWeight(.medium)
+                    Text(text).font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(.primary.opacity(isHovered.wrappedValue && isEnabled ? 0.06 : 0))
+            .contentShape(Rectangle())
         }
-        .padding(24)
-        .frame(width: 360)
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.4)
+        .onHover { isHovered.wrappedValue = $0 }
+    }
+}
+
+/// The colours of the icon with the traces of a circuit board.
+struct Backdrop: View {
+    /// Then there are none on the left, where the icon is.
+    var isNarrow = false
+    /// Each one: where it starts, and how far it goes across, diagonally and across again.
+    private static let traces: [(x: CGFloat, y: CGFloat, across: CGFloat, down: CGFloat, on: CGFloat)] = [
+        (0, 0.30, 0.10, 0.14, 0.05), (0, 0.44, 0.07, 0.14, 0.09), (0, 0.58, 0.04, 0.14, 0.05), (0, 0.86, 0.12, -0.10, 0.06),
+        (1, 0.20, -0.08, 0.14, -0.06), (1, 0.34, -0.05, 0.14, -0.10), (1, 0.62, -0.10, -0.08, -0.03), (1, 0.80, -0.06, 0.08, -0.10),
+    ]
+
+    var body: some View {
+        LinearGradient(
+            colors: [
+                Color(red: 0x2B / 255, green: 0x8F / 255, blue: 0x8E / 255),
+                Color(red: 0x1B / 255, green: 0x5F / 255, blue: 0x7A / 255),
+                Color(red: 0x15 / 255, green: 0x3E / 255, blue: 0x63 / 255),
+            ], startPoint: .topLeading, endPoint: .bottomTrailing)
+            .overlay {
+                Canvas { context, size in
+                    for trace in Self.traces where trace.x > 0 || !isNarrow {
+                        let height = trace.down * size.height
+                        var point = CGPoint(x: trace.x * size.width, y: trace.y * size.height)
+                        var path = Path()
+                        path.move(to: point)
+                        point.x += trace.across * size.width
+                        path.addLine(to: point)
+                        point.x += trace.across < 0 ? -abs(height) : abs(height)
+                        point.y += height
+                        path.addLine(to: point)
+                        point.x += trace.on * size.width
+                        path.addLine(to: point)
+                        path.addEllipse(in: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))
+                        context.stroke(path, with: .color(.white.opacity(0.14)), lineWidth: 2)
+                    }
+                }
+            }
+            .accessibilityHidden(true)
     }
 }
