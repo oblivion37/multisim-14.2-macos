@@ -62,29 +62,21 @@ struct SetupView: View {
     private var home: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
-                icon(100)
-                Text(Texts.name).font(.system(size: 32, weight: .bold)).padding(.top, 8)
-                Text(subtitle).font(.title3).opacity(0.85).padding(.top, 2)
+                icon(120)
+                Text(Texts.name).font(.system(size: 34, weight: .bold)).padding(.top, 10)
+                Text(subtitle).font(.title3).opacity(0.85).padding(.top, 3)
                 Group {
                     if setup.multisim == .starting { starting } else { openButton }
                 }
                 .frame(height: 64)
-                .padding(.top, 14)
+                .padding(.top, 20)
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
-            .frame(height: 300)
+            .frame(height: 360)
             .background(Backdrop())
-            VStack(spacing: 14) {
+            VStack(spacing: 0) {
                 actions
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: "lightbulb").foregroundStyle(.tint).accessibilityHidden(true)
-                    Text(Texts.tip).fixedSize(horizontal: false, vertical: true)
-                }
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
                 Spacer(minLength: 0)
                 Text(Texts.unofficial).font(.caption).foregroundStyle(.secondary)
             }

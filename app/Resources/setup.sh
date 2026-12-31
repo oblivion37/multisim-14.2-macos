@@ -6,7 +6,7 @@
 # Copyright (C) 2026  Joseph Moreno  (its Apple Silicon support)
 # Copyright (C) 2026  the Multisim 14.2 for Mac contributors
 #
-# Changed from the original in December 2026: installs 14.2 instead of 14.3,
+# Changed from the original since December 2026: installs 14.2 instead of 14.3,
 # runs only on Apple Silicon, needs nothing that a new Mac does not have, checks
 # every download, and reports its progress to the app that starts it.
 # See NOTICE.md for the full list of changes.
@@ -48,6 +48,14 @@ GECKO="$PREFIX/drive_c/windows/syswow64/gecko/2.47.4"
 SUITE="Program Files (x86)/National Instruments/Circuit Design Suite 14.2"
 MULTISIM="$PREFIX/drive_c/$SUITE/multisim.exe"
 
+# NI's and Microsoft's setups keep copies of themselves, 1.9 GB, to repair or remove
+# single programs. Here everything goes at once, so nobody needs them.
+INSTALLERS=(
+  "$PREFIX/drive_c/ProgramData/National Instruments/MDF/ProductCache"
+  "$PREFIX/drive_c/ProgramData/National Instruments/NI Package Manager/packages"
+  "$PREFIX/drive_c/windows/Microsoft.NET/Framework64/v4.0.30319/SetupCache"
+)
+
 # There are two kinds of the same Wine. The arm64 one needs macOS 27. Before that it
 # is the x86_64 one, which runs with Apple's Rosetta. The app chooses the same way.
 MACOS="$(sw_vers -productVersion)"
@@ -74,7 +82,8 @@ DOWNLOADS=(
   "multisim.iso|927229952|f6d5ad8a6f3b9e7e7cca123996e6729702497be710949781f12296216515822a|8|https://download.ni.com/support/nipkg/products/ni-c/ni-cds-educational/14.2/offline/ni-cds-educational_14.2.0_offline.iso"
   "dotnet40.exe|50449456|65e064258f2e418816b304f646ff9e87af101e4c9552ab064bb74d281c38659f|4|https://download.microsoft.com/download/9/5/A/95A9616B-7A37-4AF6-BC36-D6EA96C8DAAE/dotNetFx40_Full_x86_x64.exe"
   "dotnet48.exe|72721568|95889d6de3f2070c07790ad6cf2000d33d9a1bdfc6a381725ab82ab1c314fd53|8|https://download.visualstudio.microsoft.com/download/pr/7afca223-55d2-470a-8edc-6a1739ae3252/abd170b4b0ec15ad0222a809b761a036/ndp48-x86-x64-allos-enu.exe"
-  "jet40.exe|3872168|b060246cd499085a31f15873689d5fa7df817e407c8261a5c71fa6b9f7042560|1|https://web.archive.org/web/20210225171713/http://download.microsoft.com/download/4/3/9/4393c9ac-e69e-458d-9f6d-2fe191c51469/Jet40SP8_9xNT.exe"
+  "jet40.exe|3036896|0d90925c2cc3d5d3e123acb988e8a95533136344e27931272067add45b6b8fbf|1|https://catalog.s.download.windowsupdate.com/msdownload/update/software/secu/2008/04/windows2000-kb950749-x86-enu_2432bbdd2ed810ce9ce976bec21cb469cdfa8440.exe"
+  "jet40-vba.exe|2972152|1eef08e6e99645f81ab6949365b60fb0b65469382330302fba09a61156b15dae|1|https://catalog.s.download.windowsupdate.com/msdownload/update/v3-19990518/cabpool/windows2000-kb837001-x86-enu_e38f2b397008bf8103ad649608fd9fe.exe"
 )
 # Wine's own web engine. The arm64 Wine has it inside. The other one would ask people
 # to download it as soon as Multisim shows a web page.
@@ -438,12 +447,30 @@ install_rosetta() {
   has_rosetta || fail rosetta "Rosetta does not work"
 }
 
+# macOS can keep files compressed without any program noticing, as it does with its
+# own. Then the Windows environment and Wine take up less than half the space.
+compress() { # folder
+  local folder="$1" new="$1.compressed" old="$1.old"
+  remove "$new"
+  # Without --noclone, newer versions of macOS copy nothing and so compress nothing.
+  # Older ones do not know it.
+  if run ditto --noclone --hfsCompression "$folder" "$new" || run ditto --hfsCompression "$folder" "$new"; then
+    trap '' TERM INT HUP # not between these two
+    mv "$folder" "$old" && { mv "$new" "$folder" || mv "$old" "$folder"; }
+    trap on_stop TERM INT HUP
+  else
+    log "warning: $folder was not compressed"
+  fi
+  remove "$new" "$old"
+}
+
 unpack_wine() {
   local new="$WINE_HOME/unpacking"
   # The old one goes first, because its space was counted as free. The other kind is
   # from before macOS was updated.
   remove "$new" "$WINE_HOME/MetalSharp-Wine.app" "$WINE_HOME/MetalSharp-Wine-x86_64.app" "$WINE_HOME/wine-fixes.dylib"
   run ditto -x -k "$CACHE/$WINE_ZIP" "$new" || fail wine "could not unpack Wine"
+  compress "$new/$WINE_APP"
   wine_is_ok "$new/$WINE_APP" || fail damaged "Wine's signature is not valid"
   mv "$new/$WINE_APP" "$WINE_HOME/" || fail disk "could not move Wine"
   remove "$new" "$CACHE/$WINE_ZIP"
@@ -622,7 +649,7 @@ INI
   [[ $code == 0 || $code == 113 ]] || fail multisim "nipkg exit code $code"
   stop_wine
   [[ -f "$MULTISIM" ]] || fail multisim "multisim.exe is missing"
-  remove "$disc" "$tool"
+  remove "$disc" "$tool" "${INSTALLERS[@]}"
 }
 
 # NI also installs network services for its lab hardware. They start with Multisim,
@@ -637,22 +664,23 @@ disable_services() {
   stop_wine
 }
 
-# Multisim's component database is a Jet 4.0 (Access) database. Jet's own setup
-# refuses to run on many large disks because its free space check overflows, so
-# do what its jetsetup.inf says directly.
+# Multisim's component database is a Jet 4.0 (Access) database. Microsoft no longer
+# offers Jet's own setup, but still has two updates for it. Together they contain
+# every file that Multisim uses: the newest update, and an older one for the two files
+# that the newest leaves out. They unpack themselves, and the rest is what Jet's own
+# setup does.
 install_database() {
-  local jet="$CACHE/jet" sys="$PREFIX/drive_c/windows/syswow64" dll
+  local jet="$PREFIX/drive_c/windows/temp/jet" sys="$PREFIX/drive_c/windows/syswow64" dll
   local dao="$PREFIX/drive_c/Program Files (x86)/Common Files/Microsoft Shared/DAO"
   remove "$jet"
   mkdir -p "$jet" "$dao"
-  run tar -C "$jet" -xf "$CACHE/jet40.exe" && run tar -C "$jet" -xf "$jet/jetsetup.exe" &&
-    run tar -C "$jet" -xf "$jet/jetsetup.cab" || fail database "unpacking"
+  wine "$CACHE/jet40.exe" /quiet '/x:C:\windows\temp\jet\new' && wine "$CACHE/jet40-vba.exe" /quiet '/x:C:\windows\temp\jet\vba' || fail database "unpacking"
   for dll in msjet40 msjter40 msrd2x40 msrd3x40 msrepl40 mswstr10 mswdat10 msjint40 \
-    msexch40 msexcl40 msltus40 mspbde40 mstext40 msxbde40 msjtes40 expsrv vbajet32 \
-    odbcji32 odbcjt32 oddbse32 odexl32 odfox32 odpdx32 odtext32 dao360; do
-    cp "$jet/$dll.dll" "$sys/" || fail database "$dll"
+    msexch40 msexcl40 msltus40 mspbde40 mstext40 msxbde40 msjtes40 dao360; do
+    cp "$jet/new/$dll.dll" "$sys/" || fail database "$dll"
   done
-  cp "$jet/msjetol1.dll" "$sys/msjetoledb40.dll" && cp "$jet/dao360.dll" "$dao/" || fail database "copying"
+  cp "$jet/vba/expsrv.dll" "$jet/vba/vbajet32.dll" "$sys/" && cp "$jet/new/msjetol1.dll" "$sys/msjetoledb40.dll" &&
+    cp "$jet/new/dao360.dll" "$dao/" || fail database "copying"
   for dll in msjet40 msjetoledb40 msrd2x40 msrd3x40 msexch40 msexcl40 msltus40 mspbde40 \
     mstext40 msxbde40 msjtes40; do
     wine 'C:\windows\syswow64\regsvr32.exe' /s "C:\\windows\\syswow64\\$dll.dll" || fail database "registering $dll"
@@ -706,10 +734,18 @@ install_fixes() {
     run mv -f "$temp/MultisimFixes.cs" "$folder/" || log "warning: the window fixes were not installed"
 }
 
-# Only these, for an installation from an earlier version of the app.
+# What a new installation has from the start, for one from an earlier version of the
+# app: the fixes, and less space on the disk.
 fixes() {
   trap on_stop TERM INT HUP
   find_wine && [[ -f "$MULTISIM" ]] || exit 1
+  stop_wine
+  if [[ -e "${INSTALLERS[0]}" ]] && (($(df -k "$HOME" | awk 'NR==2 {print $4}') > 6000000)); then
+    log "saving space"
+    remove "${INSTALLERS[@]}"
+    compress "$PREFIX/drive_c"
+    compress "${WINE_BIN%/Contents/MacOS}"
+  fi
   log "installing the window fixes"
   install_fixes
 }
@@ -809,6 +845,7 @@ install() {
   install_fixes
   stop_wine
   drop_screenshots
+  compress "$PREFIX/drive_c"
   echo "$WINE_VERSION" >"$PREFIX/.setup-complete"
   remove "$PREFIX/.setup-unfinished" "$CACHE"
   log "setup finished"

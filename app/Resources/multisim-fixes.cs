@@ -33,7 +33,7 @@ public sealed class MultisimFixes : AppDomainManager
     static readonly UpdateProc updateProc = OnUpdate;
     static readonly IdleProc idleProc = OnIdle;
     static readonly TimerProc wakeProc = OnWake;
-    static readonly CommandProc commandProc = OnCommand;
+    static readonly CommandProc commandProc = OnCommand, controllerProc = OnController;
     static readonly BarProc barProc = OnRestoreButtons;
     static readonly TextProc textProc = OnText;
     static readonly TimerProc menuProc = OnMenuTimer;
@@ -43,15 +43,15 @@ public sealed class MultisimFixes : AppDomainManager
     static IntPtr hook, menuShadows, menuAnimation;
     static IntPtr mainWindow, menuBar;
 
-    static TextProc drawText; // these six are Wine's, MFC's and NI's own
+    static TextProc drawText; // these are Wine's, MFC's and NI's own
     static UpdateProc updateAll;
     static IdleProc idle;
-    static CommandProc send;
+    static CommandProc send, addController;
     static BarProc restoreButtons;
     static LoadProc loadMenus;
     static readonly Dictionary<IntPtr, IntPtr> replaced = new Dictionary<IntPtr, IntPtr>(); // place, what was there
     static readonly Dictionary<IntPtr, int> nextUpdate = new Dictionary<IntPtr, int>(); // window, not before
-    static bool circuitRan, mathReplaced, toleranceSet;
+    static bool circuitRan, mathReplaced, toleranceSet, hasController, nextHasController;
     static int circuitTime;
     static IntPtr wake;
 
@@ -97,7 +97,7 @@ public sealed class MultisimFixes : AppDomainManager
             KeepMenusPlain();
             LimitUpdates();
             UseFastMath();
-            KeepLedsFromFreezing();
+            ImproveSettings();
             KeepMenuBarWhole();
             HideLineEnds();
             if (ClassOf(window) == "#32770") // a dialog
@@ -189,37 +189,62 @@ public sealed class MultisimFixes : AppDomainManager
         }
     }
 
-    // A circuit that freezes for a minute or two when a switch is flipped while all LEDs are
-    // off. Rounding errors make the currents of eight equal LEDs jump by two trillionths of
-    // an ampere together. The engine wants to be exact to one, tries in vain and takes ever
-    // smaller steps. Multisim has a setting for this, ABSTOL, and NI's manual says that many
-    // circuits do not need the default of 1e-12. So this raises it when a circuit without a
-    // value of its own is run interactively.
-    static void KeepLedsFromFreezing()
+    // Multisim talks to the engine in text. For every run it sends the circuit's settings one by
+    // one, and then the analysis. An interactive one follows the clock ("throttle") or has no end,
+    // which is 1e30 seconds. Two of these settings make circuits stand still or crawl.
+    static void ImproveSettings()
     {
         IntPtr sender = GetModuleHandle("SpiceifsSch.dll");
         if (send != null || sender == IntPtr.Zero) return;
-        IntPtr place = PlaceOf(sender, "SPICEIFS.dll", "?ExecuteShellCmd@CXSpiceSimInterface@xspiceif@@QAEHPB_W@Z");
-        if (place == IntPtr.Zero) return;
-        send = (CommandProc)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(place), typeof(CommandProc));
-        Replace(place, Marshal.GetFunctionPointerForDelegate(commandProc));
+        IntPtr command = PlaceOf(sender, "SPICEIFS.dll", "?ExecuteShellCmd@CXSpiceSimInterface@xspiceif@@QAEHPB_W@Z");
+        IntPtr controller = PlaceOf(sender, "SPICEIFS.dll", "?MCUInit@CXSpiceSimInterface@xspiceif@@QAEHAAVCXSpiceSimMCUInit@2@@Z");
+        if (command == IntPtr.Zero || controller == IntPtr.Zero) return;
+        send = (CommandProc)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(command), typeof(CommandProc));
+        addController = (CommandProc)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(controller), typeof(CommandProc));
+        Replace(command, Marshal.GetFunctionPointerForDelegate(commandProc));
+        Replace(controller, Marshal.GetFunctionPointerForDelegate(controllerProc));
     }
 
-    // Multisim talks to the engine in text. For every run it sends "set reset-options", then the
-    // circuit's settings one by one, and then the analysis. An interactive one follows the
-    // clock ("throttle") or has no end, which is 1e30 seconds.
+    // Before a circuit is sent, this is called for every 8051 or PIC in it.
+    static int OnController(IntPtr engine, IntPtr controller)
+    {
+        nextHasController = true;
+        return addController(engine, controller);
+    }
+
     static int OnCommand(IntPtr engine, IntPtr command)
     {
         string text = Marshal.PtrToStringUni(command) ?? "";
         if (text == "set reset-options") toleranceSet = false;
         else if (text.StartsWith("set abstol ")) toleranceSet = true;
-        else if (!toleranceSet && text.StartsWith("tran ") && (text.EndsWith(" throttle") || text.Contains(" 1000000000000000019884624838656 ")))
+        else if (text.StartsWith("source "))
         {
-            IntPtr tolerance = Marshal.StringToHGlobalUni("set abstol = 1e-10");
-            send(engine, tolerance);
-            Marshal.FreeHGlobal(tolerance);
+            hasController = nextHasController;
+            nextHasController = false;
+        }
+        else if (text.StartsWith("tran ") && (text.EndsWith(" throttle") || text.Contains(" 1000000000000000019884624838656 ")))
+        {
+            // LEDs that freeze a circuit for a minute or two when a switch is flipped while all of
+            // them are off. Rounding errors make the currents of eight equal LEDs jump by two
+            // trillionths of an ampere together. The engine wants to be exact to one, tries in vain
+            // and takes ever smaller steps. Multisim has a setting for this, ABSTOL, and NI's manual
+            // says that many circuits do not need the default of 1e-12.
+            if (!toleranceSet) Send(engine, "set abstol = 1e-10");
+            // 8051 and PIC circuits that take minutes for a second. The engine must not take larger
+            // steps than TMAX. If the user leaves it at "Determine automatically", the engine goes by
+            // the signal sources in the circuit, and without any it uses what is written here: 10
+            // microseconds. A microcontroller does not need that, NI's own samples have 0.2 seconds.
+            if (hasController && text.Contains(" auto_tmax")) return Send(engine, text.Replace(" 1e-05 ", " 0.01 "));
         }
         return send(engine, command);
+    }
+
+    static int Send(IntPtr engine, string text)
+    {
+        IntPtr command = Marshal.StringToHGlobalUni(text);
+        int result = send(engine, command);
+        Marshal.FreeHGlobal(command);
+        return result;
     }
 
     // A program file has a table with a place for every function that it uses from another file.

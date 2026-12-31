@@ -13,8 +13,8 @@ enum Texts {
     static let welcome = "This installs NI Multisim 14.2 Education Edition with everything it needs, including the 8051 and PIC microcontrollers."
     @MainActor static var facts: [(symbol: String, text: String)] {[
         ("arrow.down.circle", Multisim.usesRosetta
-            ? "Downloads about 2.8 GB from NI, Microsoft, GitHub, WineHQ and the Internet Archive."
-            : "Downloads about 2.7 GB from NI, Microsoft, GitHub and the Internet Archive."),
+            ? "Downloads about 2.8 GB from NI, Microsoft, GitHub and WineHQ."
+            : "Downloads about 2.7 GB from NI, Microsoft and GitHub."),
         ("internaldrive", "Needs \(Multisim.neededSpace) GB of free space while it installs."),
         ("clock", "Takes about \(Multisim.usesRosetta ? "10 to 20" : "10") minutes after the download. You can keep using your Mac."),
         ("key", "Multisim needs a licence from NI. Without one, NI offers a 7-day evaluation."),
@@ -108,7 +108,7 @@ enum Texts {
     static let openGitHub = "Open GitHub"
     static let done = "Done"
     static let ok = "OK"
-    static let issues = URL(string: "https://github.com/oblivion37/multisim-14.2-mac/issues/new/choose")!
+    static let issues = URL(string: "https://github.com/oblivion37/multisim-14.2-macos/issues/new/choose")!
 
     // Ready
     static let ready = "Multisim 14.2 is ready"
@@ -116,7 +116,6 @@ enum Texts {
         ("folder", "macOS will ask for access to your Documents and Desktop. Click Allow, or Multisim cannot open and save files there."),
         ("network", "If macOS asks about devices on your local network, you can click Don't Allow. Only a network licence needs it."),
         ("key", "In NI's licence window choose Activate if you have a licence, or Evaluate and then No for the 7-day evaluation."),
-        ("cpu", "For 8051 and PIC circuits, set TMAX to 0.01 in Simulate > Analyses and simulation > Interactive Simulation."),
     ]
     static let compilersFailed = "The C compilers were not installed. Assembly works. To try again, open this app again and click Add C Compilers."
     static let open = "Open Multisim"
@@ -141,7 +140,6 @@ enum Texts {
     static let homeSubtitle = "With the 8051 and PIC microcontrollers"
     static let isOpen = "Multisim is open"
     static let reportHint = "For problems with Multisim. Leaves out your name and your files."
-    static let tip = "8051 or PIC circuit? Set TMAX to 0.01 in Simulate > Analyses and simulation > Interactive Simulation, or it runs very slowly."
     static let unofficial = "Unofficial app, not made or supported by NI"
     static let addCompilers = "Add C Compilers"
     static let addCompilersText = "To program the 8051 and PIC in C. Assembly works without them."
