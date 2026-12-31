@@ -19,12 +19,13 @@ public sealed class MultisimFixes : AppDomainManager
     const int WH_CBT = 5, HCBT_CREATEWND = 3, HCBT_ACTIVATE = 5;
     const int GWL_WNDPROC = -4, GWL_ID = -12, GWL_STYLE = -16, WS_CHILD = 0x40000000;
     const uint WM_PAINT = 0x0F, WM_ERASEBKGND = 0x14, WM_NCDESTROY = 0x82, WM_NCCALCSIZE = 0x83;
-    const uint WM_CTLCOLORDLG = 0x136, WM_PRINT = 0x317, WM_IDLEUPDATECMDUI = 0x363;
+    const uint WM_CTLCOLORDLG = 0x136, WM_MDIGETACTIVE = 0x229, WM_PRINT = 0x317, WM_IDLEUPDATECMDUI = 0x363;
     const int PRF_NONCLIENT = 2, PRF_CLIENT = 4;
-    const uint RDW_VALIDATE = 0x08, RDW_NOCHILDREN = 0x40;
+    const uint RDW_INVALIDATE = 0x01, RDW_VALIDATE = 0x08, RDW_NOCHILDREN = 0x40;
     const uint GW_HWNDNEXT = 2, GW_CHILD = 5;
     const int COLOR_BTNFACE = 15, RGN_OR = 2, NULLREGION = 1;
     const uint OBJ_MEMDC = 10, PAGE_READWRITE = 4;
+    const int WINDOW = 0x20, MENU_COUNT = 0x648, LOAD_STATE = 0x1F8; // where NI's menu bar keeps these
 
     // These are called from outside .NET, which does not count as using them.
     static readonly HookProc hookProc = OnHook;
@@ -33,14 +34,19 @@ public sealed class MultisimFixes : AppDomainManager
     static readonly IdleProc idleProc = OnIdle;
     static readonly TimerProc wakeProc = OnWake;
     static readonly CommandProc commandProc = OnCommand;
+    static readonly BarProc barProc = OnRestoreButtons;
+    static readonly TimerProc menuProc = OnMenuTimer;
+    static readonly LoadProc loadProc = OnLoadMenus;
 
     static readonly Dictionary<IntPtr, IntPtr> dialogs = new Dictionary<IntPtr, IntPtr>(); // window, its own procedure
     static IntPtr hook, menuShadows, menuAnimation;
-    static bool ready;
+    static IntPtr mainWindow, menuBar;
 
-    static UpdateProc updateAll; // these three are MFC's and NI's own
+    static UpdateProc updateAll; // these five are MFC's and NI's own
     static IdleProc idle;
     static CommandProc send;
+    static BarProc restoreButtons;
+    static LoadProc loadMenus;
     static readonly Dictionary<IntPtr, IntPtr> replaced = new Dictionary<IntPtr, IntPtr>(); // place, what was there
     static readonly Dictionary<IntPtr, int> nextUpdate = new Dictionary<IntPtr, int>(); // window, not before
     static bool circuitRan, mathReplaced, toleranceSet;
@@ -90,12 +96,13 @@ public sealed class MultisimFixes : AppDomainManager
             LimitUpdates();
             UseFastMath();
             KeepLedsFromFreezing();
+            KeepMenuBarWhole();
             if (ClassOf(window) == "#32770") // a dialog
                 dialogs[window] = SetWindowLong(window, GWL_WNDPROC, Marshal.GetFunctionPointerForDelegate(dialogProc));
         }
-        else if (code == HCBT_ACTIVATE && !ready && ClassOf(window) == "Multisim14.2")
+        else if (code == HCBT_ACTIVATE && mainWindow == IntPtr.Zero && ClassOf(window) == "Multisim14.2")
         {
-            ready = true;
+            mainWindow = window;
             SayReady();
         }
         return CallNextHookEx(hook, code, window, data);
@@ -298,6 +305,54 @@ public sealed class MultisimFixes : AppDomainManager
         Marshal.WriteInt32(menuAnimation, 0);
     }
 
+    // An error message, and then a window without menus, when the last open circuit is closed.
+    // Multisim loads the menu bar for "nothing open" and puts the three window buttons of the
+    // maximized circuit back into it. In Wine that circuit is already gone by then: no buttons
+    // are added, but the menu bar counts them all the same. Without a circuit, leave them out.
+    static void KeepMenuBarWhole()
+    {
+        IntPtr bars = GetModuleHandle("UTControlBar.dll");
+        if (restoreButtons != null || bars == IntPtr.Zero) return;
+        IntPtr place = PlaceOf(bars, "BCGControlBar.dll", "?RestoreMaximizeMode@CBCGMenuBar@@IAEXXZ");
+        if (place == IntPtr.Zero) return;
+        restoreButtons = (BarProc)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(place), typeof(BarProc));
+        Replace(place, Marshal.GetFunctionPointerForDelegate(barProc));
+    }
+
+    static void OnRestoreButtons(IntPtr bar)
+    {
+        if (HasOpenCircuit()) { restoreButtons(bar); return; }
+        menuBar = bar;
+        SetTimer(IntPtr.Zero, IntPtr.Zero, 1, menuProc); // when Multisim is done with the menu bar
+    }
+
+    static bool HasOpenCircuit()
+    {
+        IntPtr circuits = FindWindowEx(mainWindow, IntPtr.Zero, "MDIClient", null);
+        return circuits == IntPtr.Zero || SendMessage(circuits, WM_MDIGETACTIVE, IntPtr.Zero, IntPtr.Zero) != IntPtr.Zero;
+    }
+
+    // Where this went wrong before, Multisim has saved the menu bar without its menus. Its own
+    // reset, the one in Options > Customize, reads the original ones from NI's settings file, but
+    // looks for them under the wrong number.
+    static void OnMenuTimer(IntPtr window, uint message, IntPtr id, uint time)
+    {
+        KillTimer(IntPtr.Zero, id);
+        IntPtr reset = GetProcAddress(GetModuleHandle("UTControlBar.dll"), "?RestoreOriginalstate@CUTMenuBar@@UAEHXZ");
+        if (reset == IntPtr.Zero || HasOpenCircuit() || Marshal.ReadInt32(menuBar, MENU_COUNT) != 0) return;
+        IntPtr load = Marshal.ReadIntPtr(menuBar) + LOAD_STATE, own = Marshal.ReadIntPtr(load);
+        loadMenus = (LoadProc)Marshal.GetDelegateForFunctionPointer(own, typeof(LoadProc));
+        Write(load, Marshal.GetFunctionPointerForDelegate(loadProc));
+        ((BarProc)Marshal.GetDelegateForFunctionPointer(reset, typeof(BarProc)))(menuBar);
+        Write(load, own);
+        RedrawWindow(Marshal.ReadIntPtr(menuBar, WINDOW), IntPtr.Zero, IntPtr.Zero, RDW_INVALIDATE);
+    }
+
+    static int OnLoadMenus(IntPtr bar, IntPtr profile, int number, uint id)
+    {
+        return loadMenus(bar, profile, 192, id);
+    }
+
     // The choice of a gate (A, B, C, D) was missing for chips that have several:
     // Multisim gives that dialog a number. Windows ignores it, but Wine takes it
     // for a menu and makes room for a menu bar. Real menus have larger numbers.
@@ -367,6 +422,8 @@ public sealed class MultisimFixes : AppDomainManager
     delegate void UpdateProc(IntPtr window, uint message, IntPtr w, IntPtr l, int deep, int known);
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] delegate int IdleProc(IntPtr app, int count);
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] delegate int CommandProc(IntPtr engine, IntPtr command);
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] delegate void BarProc(IntPtr bar);
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] delegate int LoadProc(IntPtr bar, IntPtr profile, int number, uint id);
     delegate void TimerProc(IntPtr window, uint message, IntPtr id, uint time);
 
     [DllImport("kernel32")] static extern uint GetCurrentThreadId();
@@ -385,6 +442,7 @@ public sealed class MultisimFixes : AppDomainManager
     [DllImport("user32", EntryPoint = "SendMessageW")] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
     [DllImport("user32")] static extern IntPtr GetWindow(IntPtr window, uint which);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string title);
     [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32")] static extern bool GetWindowRect(IntPtr window, out RECT rect);
     [DllImport("user32")] static extern bool GetClientRect(IntPtr window, out RECT rect);
