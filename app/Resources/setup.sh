@@ -56,6 +56,8 @@ INSTALLERS=(
   "$PREFIX/drive_c/windows/Microsoft.NET/Framework64/v4.0.30319/SetupCache"
 )
 
+NEEDED_GB=12 # at most 8.7 are in use, 10 with the x86_64 Wine
+
 # There are two kinds of the same Wine. The arm64 one needs macOS 27. Before that it
 # is the x86_64 one, which runs with Apple's Rosetta. The app chooses the same way.
 MACOS="$(sw_vers -productVersion)"
@@ -68,12 +70,10 @@ if [[ "$WINE_KIND" == arm64 ]]; then
   WINE_NAMES=Contents/lib/wine/aarch64-unix/wine.app/Contents/Resources/en.lproj
   WINE_ZIP=wine.zip
   WINE_DOWNLOAD="1626604585|58cf423adc02731d9ab285d2b47c30d16eb6826c834c2f0e4ba512dba08fe6a9|4|https://github.com/metalsharp/MetalSharp-Wine/releases/download/v17.0/MetalSharp-Wine-17.0-arm64.zip"
-  NEEDED_GB=16
 else
   WINE_APP=MetalSharp-Wine-x86_64.app
   WINE_ZIP=wine-x86_64.zip
   WINE_DOWNLOAD="1646501974|90d4d326346b6c9e8c1d094860b0e2b20d32c6ca48a918bf9761c71550833801|4|https://github.com/metalsharp/MetalSharp-Wine/releases/download/v17.0/MetalSharp-Wine-17.0-x86_64.zip"
-  NEEDED_GB=18
 fi
 
 # name | size in bytes | SHA-256 | connections | address
@@ -154,19 +154,11 @@ run_watched() {
 }
 
 watch_for_hang() {
-  local count used removal last_count='' last_used=0 last_removal='' still=0 same=0
+  local count used last_count='' last_used=0 still=0
   # Counts looks, not seconds: the Mac may have been asleep in between.
   while ((still < HANG_LIMIT / 5)); do
     sleep 5
-    read -r count used removal <<<"$(time_used "$1")"
-    # .NET 4.8's setup removes .NET 4.0 with a program that often does its work and
-    # then never ends. The setup only waits for that, so ending it is enough.
-    if [[ "$removal" != - && "$removal" == "$last_removal" ]]; then same=$((same + 1)); else same=0; fi
-    last_removal=$removal
-    if ((same == 3)); then
-      log "ended program ${removal%:*}, which was done removing .NET 4.0"
-      kill -9 "${removal%:*}" 2>/dev/null
-    fi
+    read -r count used <<<"$(time_used "$1")"
     # Less than before: one program ended and another one started. Even programs
     # that hang wake up for a hundredth of a second now and then.
     if [[ "$count" != "$last_count" ]] || ((used < last_used || used > last_used + 30)); then
@@ -183,8 +175,7 @@ watch_for_hang() {
 
 # How many processes a program consists of, and the hundredths of a second of
 # processor time they used so far. .NET's setup leaves its compiling to a service,
-# so that counts too. Then the process that removes an old .NET, once it has no
-# helpers left, with its own time, or "-".
+# so that counts too.
 time_used() {
   ps -axo pid=,ppid=,time=,command= | awk -v root="$1" '
     function hundredths(time,   t, n, i, sum) {
@@ -193,19 +184,16 @@ time_used() {
       return sprintf("%.0f", sum * 100)
     }
     {
-      parent[$1] = $2; time[$1] = $3; helpers[$2]++
+      parent[$1] = $2; time[$1] = $3
       if (index($0, "mscorsvw.exe")) service[$1] = 1
-      if (index($0, "msiexec") && index($0, "REMOVE=ALL")) removes[$1] = 1
     }
     END {
-      removal = "-"
       for (p in time) {
         for (q = p; q != root && q in parent && parent[q] != q; q = parent[q]);
         if (q != root && !(p in service)) continue
         total += hundredths(time[p]); count++
-        if (p in removes && !(p in helpers)) removal = p ":" hundredths(time[p])
       }
-      printf "%d %d %s\n", count, total, removal
+      printf "%d %d\n", count, total
     }'
 }
 
@@ -285,7 +273,7 @@ wait_wine() {
     ((SECONDS < limit && still < 10)) || break
     sleep 1
     now="$(time_used none)" # only that service
-    if [[ "$now" == "$last" && "$now" != "0 "* ]]; then still=$((still + 1)); else still=0; fi
+    if [[ "$now" == "$last" && "$now" != "0 0" ]]; then still=$((still + 1)); else still=0; fi
     last="$now"
   done
   stop_wine
@@ -461,7 +449,8 @@ compress() { # folder
   else
     log "warning: $folder was not compressed"
   fi
-  remove "$new" "$old"
+  remove "$new"
+  [[ ! -d "$folder" ]] || remove "$old"
 }
 
 unpack_wine() {
@@ -529,22 +518,36 @@ note_crashes() {
   wine reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f
 }
 
-# .NET 4.8 goes on top of 4.0. The Windows versions and settings are the ones
-# winetricks uses, which is where these steps come from.
+# .NET 4.8 expects the file that starts .NET programs, mscoree.dll, to be a part of
+# Windows. Wine has only a stand-in for it. .NET 4.0 brings the real one, so take that
+# file and nothing else from it. Installing all of 4.0 first took two minutes longer,
+# and 4.8's setup then removed it again with a program that now and then hung.
 install_dotnet() {
-  local net='HKLM\Software\Microsoft'
-  wine winecfg -v winxp64 && wait_wine || fail dotnet "winecfg"
-  microsoft_setup dotnet dotnet40.exe /q '/c:install.exe /q'
+  local windows="$PREFIX/drive_c/windows" temp="$PREFIX/drive_c/windows/temp/dotnet" update=Windows6.1-KB958488
+  local key='Microsoft\.NETFramework' service library
+  wine "$CACHE/dotnet40.exe" /q '/x:C:\windows\temp\dotnet' &&
+    run tar -C "$temp" -xf "$temp/$update-v6001-x64.msu" "$update-x64.cab" &&
+    run tar -C "$temp" -xf "$temp/$update-x64.cab" &&
+    run cp "$temp"/amd64_netfx-mscoree_dll_*/mscoree.dll "$windows/system32/" &&
+    run cp "$temp"/x86_netfx-mscoree_dll_*/mscoree.dll "$windows/syswow64/" || fail dotnet "mscoree.dll"
+  remove "$temp"
+  # Microsoft's setup compiles parts of .NET in advance. For that, it has to find it.
   wine reg add 'HKCU\Software\Wine\DllOverrides' /v '*mscoree' /d native /f &&
-    wine reg add "$net\\NET Framework Setup\\NDP\\v4\\Full" /v Install /t REG_DWORD /d 1 /f &&
-    wine reg add "$net\\NET Framework Setup\\NDP\\v4\\Full" /v Version /d 4.0.30319 /f &&
-    wine reg add "$net\\.NETFramework" /v OnlyUseLatestCLR /t REG_DWORD /d 1 /f &&
+    wine reg add "HKLM\\Software\\$key" /v InstallRoot /d 'C:\windows\Microsoft.NET\Framework64\' /f &&
+    wine reg add "HKLM\\Software\\Wow6432Node\\$key" /v InstallRoot /d 'C:\windows\Microsoft.NET\Framework\' /f &&
+    wine reg add "HKLM\\Software\\$key" /v OnlyUseLatestCLR /t REG_DWORD /d 1 /f &&
     wine winecfg -v win7 && wait_wine || fail dotnet "settings"
   microsoft_setup dotnet dotnet48.exe /sfxlang:1027 /q /norestart
-  # That compiling would go on every time Multisim runs.
-  local service
+  # It would go on compiling every time Multisim runs.
   for service in clr_optimization_v4.0.30319_32 clr_optimization_v4.0.30319_64; do
     wine reg add "HKLM\\System\\CurrentControlSet\\Services\\$service" /v Start /t REG_DWORD /d 4 /f
+  done
+  # The parts that Multisim uses, with everything they need in turn. Most of them are
+  # compiled by now. Without the others, Multisim only starts more slowly.
+  for library in System.Windows.Forms,b77a5c561934e089 System.Management,b03f5f7f11d50a3a \
+    System.Security,b03f5f7f11d50a3a System.Runtime.Serialization,b77a5c561934e089; do
+    wine 'C:\windows\Microsoft.NET\Framework\v4.0.30319\ngen.exe' install /nologo \
+      "${library%,*}, Version=4.0.0.0, Culture=neutral, PublicKeyToken=${library#*,}" || log "warning: ${library%,*} was not compiled"
   done
   wine winecfg -v win10 && wait_wine || fail dotnet "winecfg"
   [[ -f "$PREFIX/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/csc.exe" ]] || fail dotnet ".NET is missing"
@@ -740,11 +743,12 @@ fixes() {
   trap on_stop TERM INT HUP
   find_wine && [[ -f "$MULTISIM" ]] || exit 1
   stop_wine
-  if [[ -e "${INSTALLERS[0]}" ]] && (($(df -k "$HOME" | awk 'NR==2 {print $4}') > 6000000)); then
+  # Multisim comes last, so that all of it is done again if it is stopped before that.
+  if [[ "$(stat -f %Sf "$MULTISIM")" != *compressed* ]] && (($(df -k "$HOME" | awk 'NR==2 {print $4}') > 6000000)); then
     log "saving space"
     remove "${INSTALLERS[@]}"
-    compress "$PREFIX/drive_c"
     compress "${WINE_BIN%/Contents/MacOS}"
+    compress "$PREFIX/drive_c"
   fi
   log "installing the window fixes"
   install_fixes
@@ -798,7 +802,7 @@ install() {
   HAVE_MULTISIM=no
   if [[ -f "$MULTISIM" && ! -f "$PREFIX/.setup-unfinished" ]]; then
     HAVE_MULTISIM=yes
-    NEEDED_GB=8
+    NEEDED_GB=10 # at most 8
   fi
   check_mac
   HAVE_WINE=no

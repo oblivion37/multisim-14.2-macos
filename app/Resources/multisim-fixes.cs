@@ -9,10 +9,13 @@
 
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Policy;
 using System.Text;
+using System.Windows.Forms;
 
 public sealed class MultisimFixes : AppDomainManager
 {
@@ -25,6 +28,7 @@ public sealed class MultisimFixes : AppDomainManager
     const uint GW_HWNDNEXT = 2, GW_CHILD = 5;
     const int COLOR_BTNFACE = 15, RGN_OR = 2, NULLREGION = 1;
     const uint OBJ_MEMDC = 10, PAGE_READWRITE = 4, ETO_GLYPH_INDEX = 0x10;
+    const int CREATE_PARENT = 12; // in Windows' CREATESTRUCT
     const int WINDOW = 0x20, MENU_COUNT = 0x648, LOAD_STATE = 0x1F8; // where NI's menu bar keeps these
 
     // These are called from outside .NET, which does not count as using them.
@@ -100,8 +104,11 @@ public sealed class MultisimFixes : AppDomainManager
             ImproveSettings();
             KeepMenuBarWhole();
             HideLineEnds();
-            if (ClassOf(window) == "#32770") // a dialog
+            string kind = ClassOf(window);
+            if (kind == "#32770") // a dialog
                 dialogs[window] = SetWindowLong(window, GWL_WNDPROC, Marshal.GetFunctionPointerForDelegate(dialogProc));
+            else if (kind == "WindowsForms10.") // and so on, a part of a window made with .NET
+                FitPicture(Marshal.ReadIntPtr(Marshal.ReadIntPtr(data), CREATE_PARENT));
         }
         else if (code == HCBT_ACTIVATE && mainWindow == IntPtr.Zero && ClassOf(window) == "Multisim14.2")
         {
@@ -116,6 +123,31 @@ public sealed class MultisimFixes : AppDomainManager
         StringBuilder name = new StringBuilder(16);
         GetClassName(window, name, name.Capacity);
         return name.ToString();
+    }
+
+    // NI's licence window took up to 15 seconds longer to appear. Two pictures are behind all of it,
+    // both a little larger or smaller than their place. So they are scaled again for each of its
+    // forty texts, buttons and borders, and in Wine that is slow. Scale them once, in the same way,
+    // before the first of these is made. After that they are only copied.
+    static void FitPicture(IntPtr window)
+    {
+        try
+        {
+            Control place = Control.FromHandle(window);
+            if (place == null || place.BackgroundImage == null || place.BackgroundImageLayout != ImageLayout.Stretch) return;
+            Image picture = place.BackgroundImage;
+            Rectangle area = place.ClientRectangle;
+            if (area.IsEmpty || (picture.Size == area.Size && picture.PixelFormat == PixelFormat.Format32bppPArgb)) return;
+            Bitmap scaled = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppPArgb);
+            using (Graphics canvas = Graphics.FromImage(scaled))
+            using (ImageAttributes edges = new ImageAttributes())
+            {
+                edges.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY);
+                canvas.DrawImage(picture, area, 0, 0, picture.Width, picture.Height, GraphicsUnit.Pixel, edges);
+            }
+            place.BackgroundImage = scaled;
+        }
+        catch (Exception error) { Console.Error.WriteLine("multisim-fixes: " + error); }
     }
 
     // Multisim only takes further circuits once its main window is there, which is

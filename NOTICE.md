@@ -28,6 +28,7 @@ All changes were made since December 2026 by the Multisim 14.2 for Mac contribut
 - reads NI's disc without mounting it, because its files are marked as unreadable
 - installs Multisim with NI's `nipkg` instead of the graphical installer and the script that watched it
 - no longer installs .NET 3.5, Microsoft Office assemblies, MDAC, WebView2, native GDI+ and MSXML, or separate Visual C++ packages
+- installs .NET 4.8 without .NET 4.0 before it, from which it only takes the file `mscoree.dll`
 - takes the Jet 4.0 files from Microsoft's last updates for it, because Microsoft no longer offers Jet's own setup
 - creates stand-ins for the Segoe UI fonts
 - gives Multisim its own name in the Dock instead of Wine's; on macOS 15 and 26 this is done by `wine-fixes.c`, which also keeps Wine from checking the signature of all its files at every start
@@ -42,7 +43,8 @@ All changes were made since December 2026 by the Multisim 14.2 for Mac contribut
 - sets the engine's tolerance ABSTOL to 1e-10 instead of 1e-12 for interactive simulations of circuits without their own value, also with `multisim-fixes.cs`; otherwise a circuit with several LEDs can freeze when a switch is flipped
 - lets the engine take steps of up to 0.01 seconds in interactive simulations of 8051 and PIC circuits without signal sources, unless TMAX is set, also with `multisim-fixes.cs`; with Multisim's default of 0.00001 seconds they run about 200 times too slowly
 - keeps NI's licence check from searching the local network for licence dongles, which cannot be used here and made every start six seconds longer
-- ends the part of .NET's setup that sometimes never quits, and starts over by itself if a Windows installer hangs
+- scales the two pictures behind NI's licence window once instead of forty times, also with `multisim-fixes.cs`; in Wine that made the window appear up to 12 seconds later
+- starts over by itself if a Windows installer hangs
 - has Wine write down where a crash happened, for the app's report
 - deletes the copies that NI's and Microsoft's installers keep of themselves, and has macOS keep Wine and the Windows environment compressed
 - can uninstall everything it installed except Rosetta, which other programs may use, and deletes nothing else

@@ -23,7 +23,7 @@ enum Texts {
     // Welcome, when Multisim is there but the Wine for it is not
     static let repair = "Multisim is installed, but the part that runs Windows programs on a Mac is missing or does not work with this version of macOS. This installs it again."
     static let repairFacts: [(symbol: String, text: String)] = [
-        ("arrow.down.circle", "Downloads about 1.6 GB from GitHub and needs 8 GB of free space."),
+        ("arrow.down.circle", "Downloads about 1.6 GB from GitHub and needs 10 GB of free space."),
         ("checkmark.circle", "Multisim, your circuits, settings and licence stay."),
     ]
     static let compilers = "Also install the C compilers for 8051 and PIC (HI-TECH)"
@@ -60,9 +60,9 @@ enum Texts {
         "Package \(done) of \(total)"
     }
     static let rosetta = "Installing Apple's Rosetta, which runs Intel programs."
-    static let dotnetHint = Multisim.usesRosetta ? "This step can take 10 minutes." : "This is the longest step, about 4 minutes."
+    static let dotnetHint = Multisim.usesRosetta ? "This step can take 5 minutes." : "This step takes about 2 minutes."
     static let startedOver = "It got stuck, so the app started this part again. "
-        + (Multisim.usesRosetta ? "This can take 10 minutes." : "This takes about 4 minutes.")
+        + (Multisim.usesRosetta ? "This can take 5 minutes." : "This takes about 2 minutes.")
     static let stopTitle = "Stop the installation?"
     static let stopText = "What has been downloaded so far is kept, so you can continue later."
     static let stop = "Stop"

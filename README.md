@@ -22,7 +22,7 @@ The last version with the 8051, 8052 and PIC microcontrollers.
 
 | Mac | macOS | Free space |
 | :-: | :-: | :-: |
-| M1 or newer | 15 or newer | 18 GB |
+| M1 or newer | 15 or newer | 12 GB |
 
 ## Install
 
@@ -64,8 +64,6 @@ Accept the licence terms first. The installation takes 10 to 20 minutes plus the
 <p align="center"><img src="docs/start.png" width="640" alt="The start window with the Open Multisim button"></p>
 
 Click Open Multisim. The first time, allow access to Documents and Desktop. In NI's licence window, click Activate, or Evaluate and then No for the trial.
-
-**8051 and PIC:** in Simulate > Analyses and simulation > Interactive Simulation, tick Maximum time step (TMAX) and enter `0.01`. Otherwise the circuit runs very slowly.
 
 **Update:** close Multisim, [download the new version](https://github.com/oblivion37/multisim-14.2-macos/releases/latest/download/Multisim-14.2-for-Mac.dmg) and replace the app in Applications. macOS asks for Open Anyway again.
 

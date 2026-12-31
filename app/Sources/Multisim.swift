@@ -26,7 +26,7 @@ final class Multisim {
     nonisolated static let usesRosetta = ProcessInfo.processInfo.environment["MULTISIM_WINE"].map { $0 == "x86_64" } ?? (macOS < 27)
     nonisolated private static let macOS = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
     /// In GB, while it installs. The same numbers are in setup.sh.
-    static var neededSpace: Int { isComplete ? 8 : usesRosetta ? 18 : 16 }
+    static var neededSpace: Int { isComplete ? 10 : 12 }
     static var hasRosetta: Bool {
         FileManager.default.fileExists(atPath: "/Library/Apple/usr/libexec/oah/libRosettaRuntime")
     }
