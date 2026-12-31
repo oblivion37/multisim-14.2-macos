@@ -24,7 +24,7 @@ public sealed class MultisimFixes : AppDomainManager
     const uint RDW_INVALIDATE = 0x01, RDW_VALIDATE = 0x08, RDW_NOCHILDREN = 0x40;
     const uint GW_HWNDNEXT = 2, GW_CHILD = 5;
     const int COLOR_BTNFACE = 15, RGN_OR = 2, NULLREGION = 1;
-    const uint OBJ_MEMDC = 10, PAGE_READWRITE = 4;
+    const uint OBJ_MEMDC = 10, PAGE_READWRITE = 4, ETO_GLYPH_INDEX = 0x10;
     const int WINDOW = 0x20, MENU_COUNT = 0x648, LOAD_STATE = 0x1F8; // where NI's menu bar keeps these
 
     // These are called from outside .NET, which does not count as using them.
@@ -35,6 +35,7 @@ public sealed class MultisimFixes : AppDomainManager
     static readonly TimerProc wakeProc = OnWake;
     static readonly CommandProc commandProc = OnCommand;
     static readonly BarProc barProc = OnRestoreButtons;
+    static readonly TextProc textProc = OnText;
     static readonly TimerProc menuProc = OnMenuTimer;
     static readonly LoadProc loadProc = OnLoadMenus;
 
@@ -42,7 +43,8 @@ public sealed class MultisimFixes : AppDomainManager
     static IntPtr hook, menuShadows, menuAnimation;
     static IntPtr mainWindow, menuBar;
 
-    static UpdateProc updateAll; // these five are MFC's and NI's own
+    static TextProc drawText; // these six are Wine's, MFC's and NI's own
+    static UpdateProc updateAll;
     static IdleProc idle;
     static CommandProc send;
     static BarProc restoreButtons;
@@ -55,7 +57,7 @@ public sealed class MultisimFixes : AppDomainManager
 
     public override void InitializeNewDomain(AppDomainSetup setup)
     {
-        try { Start(); }
+        try { Start(); KeepSettingsDate(setup.ApplicationBase); }
         catch (Exception error) { Console.Error.WriteLine("multisim-fixes: " + error); }
     }
 
@@ -97,6 +99,7 @@ public sealed class MultisimFixes : AppDomainManager
             UseFastMath();
             KeepLedsFromFreezing();
             KeepMenuBarWhole();
+            HideLineEnds();
             if (ClassOf(window) == "#32770") // a dialog
                 dialogs[window] = SetWindowLong(window, GWL_WNDPROC, Marshal.GetFunctionPointerForDelegate(dialogProc));
         }
@@ -287,6 +290,35 @@ public sealed class MultisimFixes : AppDomainManager
         wake = IntPtr.Zero;
     }
 
+    // Small boxes in texts, above all in NI's samples and in the messages about a simulation. These
+    // texts have line ends in odd places. The fonts of Windows show a gap for them, the ones that
+    // Wine takes from the Mac have nothing for them and show a box. So draw a space instead.
+    static void HideLineEnds()
+    {
+        if (drawText != null) return;
+        IntPtr place = PlaceOf(GetModuleHandle("gdi32.dll"), "win32u.dll", "NtGdiExtTextOutW");
+        if (place == IntPtr.Zero) return;
+        drawText = (TextProc)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(place), typeof(TextProc));
+        Replace(place, Marshal.GetFunctionPointerForDelegate(textProc));
+    }
+
+    static int OnText(IntPtr dc, int x, int y, uint options, IntPtr edges, IntPtr text, int length, IntPtr widths, uint codePage)
+    {
+        int at = 0;
+        if ((options & ETO_GLYPH_INDEX) == 0) while (at < length && (ushort)Marshal.ReadInt16(text, 2 * at) >= ' ') at++;
+        else at = length;
+        if (at == length) return drawText(dc, x, y, options, edges, text, length, widths, codePage);
+        IntPtr copy = Marshal.AllocHGlobal(2 * length);
+        for (int i = 0; i < length; i++)
+        {
+            short letter = Marshal.ReadInt16(text, 2 * i);
+            Marshal.WriteInt16(copy, 2 * i, (ushort)letter < ' ' ? (short)' ' : letter);
+        }
+        int result = drawText(dc, x, y, options, edges, copy, length, widths, codePage);
+        Marshal.FreeHGlobal(copy);
+        return result;
+    }
+
     // Black edges, and a black flash when a menu opens: a menu's shadow and its
     // fading in are mixed with what is behind the menu, and Wine sees only black
     // there. Multisim turns both on again when it loads its settings, so this is
@@ -351,6 +383,17 @@ public sealed class MultisimFixes : AppDomainManager
     static int OnLoadMenus(IntPtr bar, IntPtr profile, int number, uint id)
     {
         return loadMenus(bar, profile, 192, id);
+    }
+
+    // That reset also writes NI's settings file again, unchanged but with a new date. At the next
+    // start Multisim would ask whether to replace the user's settings with this "newer" file. So
+    // give it back the date that NI's other settings files have.
+    static void KeepSettingsDate(string folder)
+    {
+        string[] files = Directory.GetFiles(Path.Combine(folder, "config"), "default_ms_*.ewcfg");
+        DateTime oldest = DateTime.MaxValue;
+        foreach (string file in files) if (File.GetLastWriteTimeUtc(file) < oldest) oldest = File.GetLastWriteTimeUtc(file);
+        foreach (string file in files) if (File.GetLastWriteTimeUtc(file) > oldest) File.SetLastWriteTimeUtc(file, oldest);
     }
 
     // The choice of a gate (A, B, C, D) was missing for chips that have several:
@@ -419,6 +462,7 @@ public sealed class MultisimFixes : AppDomainManager
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
     delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
     delegate IntPtr WindowProc(IntPtr window, uint message, IntPtr w, IntPtr l);
+    delegate int TextProc(IntPtr dc, int x, int y, uint options, IntPtr edges, IntPtr text, int length, IntPtr widths, uint codePage);
     delegate void UpdateProc(IntPtr window, uint message, IntPtr w, IntPtr l, int deep, int known);
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] delegate int IdleProc(IntPtr app, int count);
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] delegate int CommandProc(IntPtr engine, IntPtr command);
