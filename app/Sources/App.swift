@@ -102,9 +102,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         do {
             try multisim.start(opening: filesToOpen) { [weak self] crashed in self?.multisimEnded(crashed: crashed) }
         } catch {
-            // Its files are gone, so the window offers to install them.
+            // Wine is gone, or cannot run because macOS lost Rosetta. isInstalled does
+            // not notice the second one, so ask for the page that repairs both.
             closeWindow()
-            showWindow()
+            showWindow(page: .welcome)
             return
         }
         filesToOpen = []
@@ -166,10 +167,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: The window
 
-    /// The start window, or the setup if there is no working Multisim yet.
-    private func showWindow() {
+    /// The start window, or the setup if there is no working Multisim yet. `page` is
+    /// for a new window.
+    private func showWindow(page: Page? = nil) {
         if window == nil {
-            let setup = Setup(page: Multisim.isInstalled ? .home : .welcome)
+            let setup = Setup(page: page ?? (Multisim.isInstalled ? .home : .welcome))
             if multisim.isRunning { setup.multisim = .open }
             self.setup = setup
             window = makeWindow(SetupView(
@@ -194,7 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Both would stop Wine, and with it a Multisim that is still open.
     private var mustCloseMultisim: Bool {
-        guard multisim.isRunning else { return false }
+        guard multisim.isRunning || isStarting else { return false }
         let alert = NSAlert()
         alert.messageText = Texts.stillOpen
         alert.informativeText = Texts.stillOpenText
@@ -229,7 +231,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.informativeText = Texts.uninstallText
         alert.addButton(withTitle: Texts.cancel)
         alert.addButton(withTitle: Texts.uninstallButton).hasDestructiveAction = true
-        if alert.runModal() == .alertSecondButtonReturn { setup?.uninstall() }
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        // Opening a circuit while the question was there started Multisim.
+        if !mustCloseMultisim { setup?.uninstall() }
     }
 
     // MARK: Window, menu, quitting
