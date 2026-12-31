@@ -124,7 +124,7 @@ enum Texts {
     // Starting
     static let starting = "Starting Multisim…"
     static let startingHint = Multisim.usesRosetta
-        ? "This takes 15 to 30 seconds, the first time a minute or more."
+        ? "This takes 10 to 20 seconds, the first time a minute or more."
         : "This takes 10 to 20 seconds, the first time up to a minute."
     static let closedTitle = "Multisim closed right after starting"
     static let crashedTitle = "Multisim closed because of an error"
