@@ -9,7 +9,7 @@ The last version with the 8051, 8052 and PIC microcontrollers.
 
 <img src="https://img.shields.io/badge/macOS-15_or_newer-2F8F95?logo=apple&logoColor=white" alt="macOS 15 or newer"> <img src="https://img.shields.io/badge/chip-M1_or_newer-2F8F95" alt="M1 or newer"> <img src="https://img.shields.io/badge/licence-GPL_v3-2F8F95" alt="GPL v3">
 
-<a href="https://github.com/oblivion37/multisim-14.2-mac/releases/latest/download/Multisim-14.2-for-Mac.dmg"><img src="docs/download.svg" width="300" alt="Download for Mac"></a>
+<a href="https://github.com/oblivion37/multisim-14.2-macos/releases/latest/download/Multisim-14.2-for-Mac.dmg"><img src="docs/download.svg" width="300" alt="Download for Mac"></a>
 
 </div>
 
@@ -32,7 +32,7 @@ The last version with the 8051, 8052 and PIC microcontrollers.
 
 **1. Drag it to Applications**
 
-[Download the DMG](https://github.com/oblivion37/multisim-14.2-mac/releases/latest/download/Multisim-14.2-for-Mac.dmg), open it and drag the app to Applications.
+[Download the DMG](https://github.com/oblivion37/multisim-14.2-macos/releases/latest/download/Multisim-14.2-for-Mac.dmg), open it and drag the app to Applications.
 
 </td>
 <td><img src="docs/step-1.png" alt="The DMG window"></td>
@@ -67,11 +67,11 @@ Click Open Multisim. The first time, allow access to Documents and Desktop. In N
 
 **8051 and PIC:** in Simulate > Analyses and simulation > Interactive Simulation, tick Maximum time step (TMAX) and enter `0.01`. Otherwise the circuit runs very slowly.
 
-**Update:** close Multisim, [download the new version](https://github.com/oblivion37/multisim-14.2-mac/releases/latest/download/Multisim-14.2-for-Mac.dmg) and replace the app in Applications. macOS asks for Open Anyway again.
+**Update:** close Multisim, [download the new version](https://github.com/oblivion37/multisim-14.2-macos/releases/latest/download/Multisim-14.2-for-Mac.dmg) and replace the app in Applications. macOS asks for Open Anyway again.
 
 **Uninstall:** click Uninstall in the start window. Your circuits in Documents stay.
 
-**Problems:** click Create Report in the start window and add the file to a [new issue](https://github.com/oblivion37/multisim-14.2-mac/issues/new/choose). Issues are public, so read the report first.
+**Problems:** click Create Report in the start window and add the file to a [new issue](https://github.com/oblivion37/multisim-14.2-macos/issues/new/choose). Issues are public, so read the report first.
 
 <details>
 <summary><b>How it works and how to build it</b></summary>
@@ -83,8 +83,8 @@ The app runs the Windows version of Multisim with [MetalSharp Wine](https://gith
 To build it, install Apple's Command Line Tools (`xcode-select --install`) and run:
 
 ```bash
-git clone https://github.com/oblivion37/multisim-14.2-mac
-cd multisim-14.2-mac
+git clone https://github.com/oblivion37/multisim-14.2-macos
+cd multisim-14.2-macos
 ./build.sh
 ```
 
