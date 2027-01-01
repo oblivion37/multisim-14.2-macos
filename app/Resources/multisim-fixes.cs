@@ -19,7 +19,7 @@ using System.Windows.Forms;
 
 public sealed class MultisimFixes : AppDomainManager
 {
-    const int WH_CBT = 5, HCBT_CREATEWND = 3, HCBT_ACTIVATE = 5;
+    const int WH_CBT = 5, HCBT_CREATEWND = 3, HCBT_DESTROYWND = 4, HCBT_ACTIVATE = 5;
     const int GWL_WNDPROC = -4, GWL_ID = -12, GWL_STYLE = -16, WS_CHILD = 0x40000000;
     const uint WM_PAINT = 0x0F, WM_ERASEBKGND = 0x14, WM_NCDESTROY = 0x82, WM_NCCALCSIZE = 0x83;
     const uint WM_CTLCOLORDLG = 0x136, WM_MDIGETACTIVE = 0x229, WM_PRINT = 0x317, WM_IDLEUPDATECMDUI = 0x363;
@@ -42,6 +42,8 @@ public sealed class MultisimFixes : AppDomainManager
     static readonly TextProc textProc = OnText;
     static readonly TimerProc menuProc = OnMenuTimer;
     static readonly LoadProc loadProc = OnLoadMenus;
+    static readonly FreeProc freeProc = OnFree;
+    static readonly TimerProc releaseProc = OnRelease;
 
     static readonly Dictionary<IntPtr, IntPtr> dialogs = new Dictionary<IntPtr, IntPtr>(); // window, its own procedure
     static IntPtr hook, menuShadows, menuAnimation;
@@ -53,6 +55,10 @@ public sealed class MultisimFixes : AppDomainManager
     static CommandProc send, addController;
     static BarProc restoreButtons;
     static LoadProc loadMenus;
+    static FreeProc free;
+    static IntPtr freePlace;
+    static readonly List<IntPtr> kept = new List<IntPtr>(); // memory
+    static bool keeping;
     static readonly Dictionary<IntPtr, IntPtr> replaced = new Dictionary<IntPtr, IntPtr>(); // place, what was there
     static readonly Dictionary<IntPtr, int> nextUpdate = new Dictionary<IntPtr, int>(); // window, not before
     static bool circuitRan, mathReplaced, toleranceSet, hasController, nextHasController;
@@ -110,6 +116,8 @@ public sealed class MultisimFixes : AppDomainManager
             else if (kind == "WindowsForms10.") // and so on, a part of a window made with .NET
                 FitPicture(Marshal.ReadIntPtr(Marshal.ReadIntPtr(data), CREATE_PARENT));
         }
+        else if (code == HCBT_DESTROYWND && ClassOf(GetParent(window)) == "MDIClient") // a circuit
+            KeepMemory();
         else if (code == HCBT_ACTIVATE && mainWindow == IntPtr.Zero && ClassOf(window) == "Multisim14.2")
         {
             mainWindow = window;
@@ -421,7 +429,43 @@ public sealed class MultisimFixes : AppDomainManager
         return circuits == IntPtr.Zero || SendMessage(circuits, WM_MDIGETACTIVE, IntPtr.Zero, IntPtr.Zero) != IntPtr.Zero;
     }
 
-    // Where this went wrong before, Multisim has saved the menu bar without its menus. Its own
+    // Multisim ends with an error, now and then, when a circuit is closed. Two parts of NI's code
+    // go on using the circuit and its window after these were deleted. In Windows their memory
+    // usually still has the same contents then, Wine writes its own notes into it. So while a
+    // circuit is closed, only collect what MFC gives back, and do that when Multisim is done.
+    static void KeepMemory()
+    {
+        if (keeping) return;
+        if (free == null)
+        {
+            freePlace = PlaceOf(GetModuleHandle("mfc140u.dll"), "api-ms-win-crt-heap-l1-1-0.dll", "free");
+            if (freePlace == IntPtr.Zero) return;
+            free = (FreeProc)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(freePlace), typeof(FreeProc));
+        }
+        keeping = SetTimer(IntPtr.Zero, IntPtr.Zero, 1, releaseProc) != IntPtr.Zero;
+        if (keeping) Replace(freePlace, Marshal.GetFunctionPointerForDelegate(freeProc));
+    }
+
+    static void OnFree(IntPtr memory)
+    {
+        if (memory != IntPtr.Zero) lock (kept) kept.Add(memory);
+    }
+
+    static void OnRelease(IntPtr window, uint message, IntPtr id, uint time)
+    {
+        KillTimer(IntPtr.Zero, id);
+        Write(freePlace, replaced[freePlace]);
+        keeping = false;
+        IntPtr[] all;
+        lock (kept)
+        {
+            all = kept.ToArray();
+            kept.Clear();
+        }
+        foreach (IntPtr memory in all) free(memory);
+    }
+
+    // Where the menu bar went wrong before, Multisim has saved it without its menus. Its own
     // reset, the one in Options > Customize, reads the original ones from NI's settings file, but
     // looks for them under the wrong number.
     static void OnMenuTimer(IntPtr window, uint message, IntPtr id, uint time)
@@ -525,6 +569,7 @@ public sealed class MultisimFixes : AppDomainManager
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] delegate int CommandProc(IntPtr engine, IntPtr command);
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] delegate void BarProc(IntPtr bar);
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)] delegate int LoadProc(IntPtr bar, IntPtr profile, int number, uint id);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void FreeProc(IntPtr memory);
     delegate void TimerProc(IntPtr window, uint message, IntPtr id, uint time);
 
     [DllImport("kernel32")] static extern uint GetCurrentThreadId();
@@ -542,6 +587,7 @@ public sealed class MultisimFixes : AppDomainManager
     [DllImport("user32", EntryPoint = "DefWindowProcW")] static extern IntPtr DefWindowProc(IntPtr window, uint message, IntPtr w, IntPtr l);
     [DllImport("user32", EntryPoint = "SendMessageW")] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+    [DllImport("user32")] static extern IntPtr GetParent(IntPtr window);
     [DllImport("user32")] static extern IntPtr GetWindow(IntPtr window, uint which);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string title);
     [DllImport("user32")] static extern bool IsWindowVisible(IntPtr window);

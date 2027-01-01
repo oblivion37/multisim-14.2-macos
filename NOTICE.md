@@ -38,6 +38,7 @@ All changes were made since December 2026 by the Multisim 14.2 for Mac contribut
 - leaves out Wine's driver for game controllers, which made macOS ask whether Multisim may receive keystrokes
 - keeps Cmd+click from locking the mouse inside a window, which this Wine does for games
 - corrects what Wine gets wrong about Multisim's windows, menus and texts, with `multisim-fixes.cs`
+- keeps the memory of a circuit for a moment after it is closed, also with `multisim-fixes.cs`; Multisim still uses it then, and in Wine that could end Multisim with an error
 - has Multisim update its buttons and windows only a few times a second while a circuit runs, also with `multisim-fixes.cs`; in Wine these updates took so long that no time was left for the circuit
 - has Multisim's circuit engine calculate with the math functions that .NET brings along, also with `multisim-fixes.cs`; Wine's own are slow, especially with Rosetta
 - sets the engine's tolerance ABSTOL to 1e-10 instead of 1e-12 for interactive simulations of circuits without their own value, also with `multisim-fixes.cs`; otherwise a circuit with several LEDs can freeze when a switch is flipped
